@@ -1,0 +1,33 @@
+{
+  "name": "Ploter - W10 Alertas de erro",
+  "ativar": true,
+  "_nota": "Precisa ficar ATIVO: nesta versão do n8n, um errorWorkflow inativo não dispara.",
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "w10-trigger",
+      "name": "Erro em workflow",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "w10-telegram",
+      "name": "Avisar admin no Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [260, 0],
+      "notes": "Chat id vem do .env no deploy (não da tabela config), para o alerta funcionar mesmo com o Supabase fora do ar.",
+      "credentials": { "telegramApi": { "name": "Ploter - Telegram" } },
+      "parameters": {
+        "chatId": "__ADMIN_TELEGRAM_CHAT_ID__",
+        "text": "=🔴 Erro na automação Ploter\nWorkflow: {{ $json.workflow?.name ?? '-' }}\nNó: {{ $json.execution?.lastNodeExecuted ?? '-' }}\nErro: {{ String($json.execution?.error?.message ?? $json.trigger?.error?.message ?? 'sem mensagem').slice(0, 500) }}\n{{ $json.execution?.url ?? '' }}",
+        "additionalFields": { "appendAttribution": false }
+      }
+    }
+  ],
+  "connections": {
+    "Erro em workflow": { "main": [[{ "node": "Avisar admin no Telegram", "type": "main", "index": 0 }]] }
+  }
+}

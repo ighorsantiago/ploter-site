@@ -10,12 +10,18 @@ automacao/
 │   ├── 0001_schema.sql             tabelas, RLS, templates T0..T5
 │   ├── 0002_storage.sql            buckets portfolio (público) e arquivos-clientes (privado)
 │   ├── 0003_grants.sql             permissões da service_role na API
-│   └── 0004_config.sql             tabela config (configuração não secreta)
+│   ├── 0004_config.sql             tabela config (configuração não secreta)
+│   └── 0005_w1_receber.sql         função do W1: dedup + filtros + upsert do lead
+├── n8n/workflows/                  workflows versionados (publicados pelo deploy-n8n.mjs)
+│   ├── w10-alertas-erro.json       erro em qualquer workflow → Telegram do admin
+│   └── w01-recepcao.json           recepção do WhatsApp (etapa 1: sem agente)
 └── scripts/
     ├── setup-trello.mjs            cria/ajusta board, colunas e custom field lead_id
     ├── telegram-chat-id.mjs        descobre o chat id do Telegram
     ├── sync-config.mjs             .env → tabela config (só chaves não secretas)
-    └── setup-n8n-credentials.mjs   .env → Credentials "Ploter - *" no n8n
+    ├── setup-n8n-credentials.mjs   .env → Credentials "Ploter - *" no n8n
+    ├── deploy-n8n.mjs              publica/atualiza os workflows no n8n
+    └── test-w1.mjs                 mensagens simuladas da Evolution → confere banco, Trello e execuções
 ```
 
 ## Etapa 0: infraestrutura
@@ -84,6 +90,24 @@ Todo workflow da Ploter no servidor tem o nome começando com `Ploter -`.
 - Acesso à Google Business Profile API (etapas 7 e 8 dependem disso).
 - Comprar o chip da empresa e começar a aquecer no WhatsApp Business (1 a 2 semanas antes de conectar a Evolution).
 
+## Etapa 1: W1 sem agente + W10
+
+Critério de aceite: mensagem de teste cria lead e card em `Novo contato`; duplicata não cria 2.
+
+```bash
+node automacao/scripts/deploy-n8n.mjs      # publica W10 e W1 (cria ou atualiza pelo nome)
+node automacao/scripts/test-w1.mjs         # 6 mensagens simuladas + 8 verificações
+node automacao/scripts/test-w1.mjs --limpar
+```
+
+- O webhook do W1 é `https://<n8n>/webhook/ploter/w1/<N8N_WEBHOOK_TOKEN>`. O token fica só no `.env` e no n8n; é ele que vai na configuração de webhook da Evolution (evento `MESSAGES_UPSERT`).
+- O W1 responde 200 na hora (a Evolution não reenvia) e segue processando.
+- Dedup, `contatos_ignorados`, `pausas` e upsert do lead acontecem numa única chamada atômica (`w1_receber`), então webhook duplicado nunca cria dois leads/cards.
+- Grupos, `fromMe` e mensagens do `OWNER_WHATSAPP` param no nó "Definir rota"; viram W3 e W5 nas etapas 3 e 4.
+- Sem a credential `Ploter - Evolution`, o nó "Enviar WhatsApp" é publicado desativado (o eco só sai depois do chip).
+- O W10 precisa ficar **ativo**: nesta versão do n8n, um errorWorkflow inativo não dispara.
+- Falta do W10 para depois do chip: checar a cada 10 min o status da instância na Evolution.
+
 ## Desvios em relação à SPEC
 
 - `leads` ganhou `interessado_em`, `orcamento_em`, `aguardando_em`, `em_producao_em` e `perdido_em` (o W4 grava o timestamp de cada coluna; a SPEC só listava `pronto_em` e `entregue_em`).
@@ -92,5 +116,6 @@ Todo workflow da Ploter no servidor tem o nome começando com `Ploter -`.
 - `check` nos campos de status, para o banco recusar valores fora da lista.
 - **Sem custom field `lead_id` no Trello** (SPEC seção 4). O vínculo card ↔ lead é `leads.trello_card_id`: o W1 grava o id ao criar o card e o W4 busca o lead pelo `action.data.card.id` do webhook. `TRELLO_CUSTOM_FIELD_LEAD_ID` fica vazio.
 - **Configuração fora de variáveis de ambiente** (SPEC seção 9): segredos em Credentials do n8n e o resto na tabela `config` (`0004_config.sql`). A seção 9 continua valendo como lista do que precisa existir; o `.env` local é a fonte e os scripts levam cada item para o lugar certo.
+- **Card sem custom field mostra o `lead_id` na descrição** (linha `Lead: <uuid>`), para o vínculo ficar visível no app do Trello.
 - `0003_grants.sql`: grants explícitos para a `service_role` (não estava na SPEC; necessário em projetos Supabase novos).
 - Funções `limpar_dedup()` (TTL de 7 dias; chamar por cron no n8n) e `gasto_openai_mes()` (W11).

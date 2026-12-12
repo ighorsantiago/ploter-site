@@ -1,0 +1,193 @@
+{
+  "name": "Ploter - W1 Recepção WhatsApp",
+  "ativar": true,
+  "settings": { "executionOrder": "v1", "errorWorkflow": "__WF_ID:Ploter - W10 Alertas de erro__" },
+  "nodes": [
+    {
+      "id": "w1-webhook",
+      "name": "Evolution webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "5d1f0d2e-7c1a-4f4e-9a57-3b8e2f1c9a01",
+      "notes": "messages.upsert da Evolution API. Responde 200 na hora para a Evolution não reenviar.",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ploter/w1/__WEBHOOK_TOKEN__",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "w1-normalizar",
+      "name": "Normalizar mensagem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0],
+      "parameters": {
+        "jsCode": "// Converte o payload da Evolution (messages.upsert) num formato simples.\n// Eventos que não são mensagem (reação, apagar, status) param aqui.\nconst body = $input.first().json.body ?? $input.first().json;\nconst evento = String(body.event ?? '').toLowerCase().replace('_', '.');\nif (evento !== 'messages.upsert') return [];\n\nlet d = body.data;\nif (Array.isArray(d)) d = d[0];\nif (!d?.key?.remoteJid || !d?.key?.id) return [];\n\nconst m = d.message ?? {};\nif (m.reactionMessage || m.protocolMessage || m.senderKeyDistributionMessage && Object.keys(m).length === 1) return [];\n\nlet tipo = 'outro', texto = '', arquivo = null, mime = null;\nconst doc = m.documentMessage ?? m.documentWithCaptionMessage?.message?.documentMessage;\nif (m.conversation) { tipo = 'texto'; texto = m.conversation; }\nelse if (m.extendedTextMessage) { tipo = 'texto'; texto = m.extendedTextMessage.text ?? ''; }\nelse if (m.audioMessage) { tipo = 'audio'; mime = m.audioMessage.mimetype ?? null; }\nelse if (m.imageMessage) { tipo = 'imagem'; texto = m.imageMessage.caption ?? ''; mime = m.imageMessage.mimetype ?? null; }\nelse if (doc) { tipo = 'documento'; arquivo = doc.fileName ?? null; mime = doc.mimetype ?? null; texto = doc.caption ?? ''; }\nelse if (m.videoMessage) { tipo = 'video'; texto = m.videoMessage.caption ?? ''; }\nelse if (m.stickerMessage) { tipo = 'sticker'; }\n\n// Contas com endereçamento @lid trazem o número real em remoteJidAlt/senderPn\nconst jid = d.key.remoteJid;\nconst jidTelefone = jid.endsWith('@s.whatsapp.net') ? jid : (d.key.remoteJidAlt ?? d.key.senderPn ?? jid);\nconst telefone = jidTelefone.split('@')[0].split(':')[0];\n\nreturn [{ json: {\n  message_id: d.key.id,\n  from_me: !!d.key.fromMe,\n  is_group: jid.endsWith('@g.us'),\n  is_broadcast: jid.includes('broadcast') || jid.endsWith('@newsletter'),\n  telefone,\n  push_name: d.pushName ?? null,\n  tipo, texto, arquivo, mime,\n  instancia: body.instance ?? null,\n} }];"
+      }
+    },
+    {
+      "id": "w1-config",
+      "name": "Ler config",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [440, 0],
+      "executeOnce": true,
+      "credentials": { "supabaseApi": { "name": "Ploter - Supabase" } },
+      "parameters": { "operation": "getAll", "tableId": "config", "returnAll": true }
+    },
+    {
+      "id": "w1-rota",
+      "name": "Definir rota",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 0],
+      "notes": "Só 'cliente' segue nesta etapa. 'proprio' (fromMe) vira o W3 e 'dono' vira o W5 nas próximas etapas.",
+      "parameters": {
+        "jsCode": "const cfg = Object.fromEntries($('Ler config').all().map(i => [i.json.chave, i.json.valor]));\nconst msg = $('Normalizar mensagem').first().json;\n\nlet rota = 'cliente';\nif (msg.is_group || msg.is_broadcast) rota = 'ignorar';\nelse if (msg.from_me) rota = 'proprio';          // W3 handoff (etapa 3)\nelse if (msg.telefone === cfg.OWNER_WHATSAPP) rota = 'dono'; // W5 (etapa 4)\n\nif (rota !== 'cliente') return [];\nreturn [{ json: { ...msg, rota, cfg } }];"
+      }
+    },
+    {
+      "id": "w1-receber",
+      "name": "Dedup + lead (w1_receber)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 0],
+      "notes": "Função no Supabase: deduplica por message_id, checa contatos_ignorados e pausas, faz upsert do lead.",
+      "credentials": { "supabaseApi": { "name": "Ploter - Supabase" } },
+      "parameters": {
+        "method": "POST",
+        "url": "__SUPABASE_URL__/rest/v1/rpc/w1_receber",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_message_id: $json.message_id, p_telefone: $json.telefone, p_nome: $json.push_name }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "w1-avaliar",
+      "name": "Seguir?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 0],
+      "notes": "Para se a mensagem é duplicada, o número é ignorado ou o dono está conversando (pausa).",
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nif (r.duplicada || r.ignorado || r.pausado) return [];\nreturn [{ json: { ...$('Definir rota').first().json, lead: r.lead, novo: r.novo } }];"
+      }
+    },
+    {
+      "id": "w1-se-novo",
+      "name": "Lead novo?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1320, -120],
+      "parameters": {
+        "jsCode": "const x = $input.first().json;\nif (!x.novo || x.lead.trello_card_id) return [];\nconst l = x.lead;\nconst listas = JSON.parse(x.cfg.TRELLO_LIST_IDS_JSON);\nconst v = (s) => (s === null || s === undefined || s === '') ? '-' : s;\nconst descricao = [\n  `Telefone: +${l.telefone}`,\n  `Produto: ${v(l.produto)}`,\n  `Medidas: ${v(l.medidas)}`,\n  `Quantidade: ${v(l.quantidade)}`,\n  `Acabamento: ${v(l.acabamento)}`,\n  `Prazo desejado: ${v(l.prazo_desejado)}`,\n  `Tem arte: ${l.tem_arte === null ? '-' : (l.tem_arte ? 'sim' : 'não')}`,\n  `Observações: ${v(l.observacoes)}`,\n  `Conversa: ${v(l.resumo)}`,\n  '',\n  `Lead: ${l.id}`,\n].join('\\n');\nreturn [{ json: { ...x, card: { listId: listas.novo, name: `${l.nome || '+' + l.telefone} | a definir`, desc: descricao } } }];"
+      }
+    },
+    {
+      "id": "w1-card",
+      "name": "Criar card (Novo contato)",
+      "type": "n8n-nodes-base.trello",
+      "typeVersion": 1,
+      "position": [1540, -120],
+      "credentials": { "trelloApi": { "name": "Ploter - Trello" } },
+      "parameters": {
+        "operation": "create",
+        "listId": "={{ $json.card.listId }}",
+        "name": "={{ $json.card.name }}",
+        "description": "={{ $json.card.desc }}",
+        "additionalFields": { "urlSource": "={{ 'https://wa.me/' + $json.lead.telefone }}" }
+      }
+    },
+    {
+      "id": "w1-card-lead",
+      "name": "Gravar card no lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1760, -120],
+      "credentials": { "supabaseApi": { "name": "Ploter - Supabase" } },
+      "parameters": {
+        "method": "PATCH",
+        "url": "=__SUPABASE_URL__/rest/v1/leads?id=eq.{{ $('Lead novo?').first().json.lead.id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Prefer", "value": "return=representation" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ trello_card_id: $json.id }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "w1-eco",
+      "name": "Montar resposta (eco)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1320, 120],
+      "notes": "Etapa 1: eco. Na etapa 2 este ponto vira o AI Agent. Sem EVOLUTION_API_URL na config (antes do chip), não envia nada.",
+      "parameters": {
+        "jsCode": "const x = $input.first().json;\nif (!x.cfg.EVOLUTION_API_URL || !x.cfg.EVOLUTION_INSTANCE) return [];\nconst conteudo = x.tipo === 'texto' ? `\"${x.texto}\"` : `[${x.tipo}${x.arquivo ? ': ' + x.arquivo : ''}]`;\nreturn [{ json: {\n  url: `${x.cfg.EVOLUTION_API_URL.replace(/\\/+$/, '')}/message/sendText/${encodeURIComponent(x.cfg.EVOLUTION_INSTANCE)}`,\n  number: x.telefone,\n  text: `Recebi: ${conteudo} (teste do bot)`,\n} }];"
+      }
+    },
+    {
+      "id": "w1-enviar",
+      "name": "Enviar WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1540, 120],
+      "credentials": { "httpHeaderAuth": { "name": "Ploter - Evolution" } },
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $json.number, text: $json.text }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "w1-msg-bot",
+      "name": "Registrar mensagem do bot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1760, 120],
+      "notes": "W3 usa mensagens_bot para saber que um fromMe foi do bot e não do dono.",
+      "credentials": { "supabaseApi": { "name": "Ploter - Supabase" } },
+      "parameters": {
+        "method": "POST",
+        "url": "__SUPABASE_URL__/rest/v1/mensagens_bot",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Prefer", "value": "return=representation,resolution=ignore-duplicates" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ message_id: $json.key.id, telefone: $('Montar resposta (eco)').first().json.number }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Evolution webhook": { "main": [[{ "node": "Normalizar mensagem", "type": "main", "index": 0 }]] },
+    "Normalizar mensagem": { "main": [[{ "node": "Ler config", "type": "main", "index": 0 }]] },
+    "Ler config": { "main": [[{ "node": "Definir rota", "type": "main", "index": 0 }]] },
+    "Definir rota": { "main": [[{ "node": "Dedup + lead (w1_receber)", "type": "main", "index": 0 }]] },
+    "Dedup + lead (w1_receber)": { "main": [[{ "node": "Seguir?", "type": "main", "index": 0 }]] },
+    "Seguir?": { "main": [[
+      { "node": "Lead novo?", "type": "main", "index": 0 },
+      { "node": "Montar resposta (eco)", "type": "main", "index": 0 }
+    ]] },
+    "Lead novo?": { "main": [[{ "node": "Criar card (Novo contato)", "type": "main", "index": 0 }]] },
+    "Criar card (Novo contato)": { "main": [[{ "node": "Gravar card no lead", "type": "main", "index": 0 }]] },
+    "Montar resposta (eco)": { "main": [[{ "node": "Enviar WhatsApp", "type": "main", "index": 0 }]] },
+    "Enviar WhatsApp": { "main": [[{ "node": "Registrar mensagem do bot", "type": "main", "index": 0 }]] }
+  }
+}
