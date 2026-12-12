@@ -9,10 +9,13 @@ automacao/
 ├── supabase/migrations/
 │   ├── 0001_schema.sql             tabelas, RLS, templates T0..T5
 │   ├── 0002_storage.sql            buckets portfolio (público) e arquivos-clientes (privado)
-│   └── 0003_grants.sql             permissões da service_role na API
+│   ├── 0003_grants.sql             permissões da service_role na API
+│   └── 0004_config.sql             tabela config (configuração não secreta)
 └── scripts/
     ├── setup-trello.mjs            cria/ajusta board, colunas e custom field lead_id
-    └── telegram-chat-id.mjs        descobre o chat id do Telegram
+    ├── telegram-chat-id.mjs        descobre o chat id do Telegram
+    ├── sync-config.mjs             .env → tabela config (só chaves não secretas)
+    └── setup-n8n-credentials.mjs   .env → Credentials "Ploter - *" no n8n
 ```
 
 ## Etapa 0: infraestrutura
@@ -58,7 +61,25 @@ A tabela de memória do agente (`n8n_chat_histories`) é criada pelo próprio n�
    ```
 3. Usar o id do seu chat em `APPROVER_TELEGRAM_CHAT_ID` e `ADMIN_TELEGRAM_CHAT_ID`.
 
-### 5. Já pedir agora (demora)
+### 5. n8n: Credentials e config
+
+Onde fica cada coisa:
+- **Segredos** (chaves do Supabase, Trello, Telegram, Groq, OpenAI, Evolution): Credentials do n8n chamadas `Ploter - <serviço>`, criptografadas no servidor e restritas ao domínio do serviço. Nunca entram no JSON dos workflows.
+- **Resto** (IDs, horários, números, nomes, modelos, preços): tabela `config` do Supabase, editável no Table Editor. Os workflows leem dela.
+- O n8n não recebe variáveis de ambiente da Ploter (a licença gratuita não tem *Variables* e o servidor é compartilhado com outros projetos).
+
+1. Preencher `N8N_URL` (só o domínio, sem `/projects/...`) e `N8N_API_KEY` (Settings → n8n API).
+2. Rodar `0004_config.sql` no SQL Editor.
+3. Rodar:
+   ```bash
+   node automacao/scripts/sync-config.mjs
+   node automacao/scripts/setup-n8n-credentials.mjs
+   ```
+   Os dois podem rodar de novo sempre que o `.env` mudar. Credential que já existe não é alterada: para trocar uma chave, apagar no n8n e rodar de novo. Groq, OpenAI e Evolution são criadas quando as chaves forem preenchidas.
+
+Todo workflow da Ploter no servidor tem o nome começando com `Ploter -`.
+
+### 6. Já pedir agora (demora)
 
 - Acesso à Google Business Profile API (etapas 7 e 8 dependem disso).
 - Comprar o chip da empresa e começar a aquecer no WhatsApp Business (1 a 2 semanas antes de conectar a Evolution).
@@ -70,5 +91,6 @@ A tabela de memória do agente (`n8n_chat_histories`) é criada pelo próprio n�
 - `conteudos.aprovado_em` para ordenar a fila de publicação.
 - `check` nos campos de status, para o banco recusar valores fora da lista.
 - **Sem custom field `lead_id` no Trello** (SPEC seção 4). O vínculo card ↔ lead é `leads.trello_card_id`: o W1 grava o id ao criar o card e o W4 busca o lead pelo `action.data.card.id` do webhook. `TRELLO_CUSTOM_FIELD_LEAD_ID` fica vazio.
+- **Configuração fora de variáveis de ambiente** (SPEC seção 9): segredos em Credentials do n8n e o resto na tabela `config` (`0004_config.sql`). A seção 9 continua valendo como lista do que precisa existir; o `.env` local é a fonte e os scripts levam cada item para o lugar certo.
 - `0003_grants.sql`: grants explícitos para a `service_role` (não estava na SPEC; necessário em projetos Supabase novos).
 - Funções `limpar_dedup()` (TTL de 7 dias; chamar por cron no n8n) e `gasto_openai_mes()` (W11).
