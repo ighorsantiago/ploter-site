@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+.vercel
+
+# Segredos da automação
+.env
+.env.*
+!.env.example
