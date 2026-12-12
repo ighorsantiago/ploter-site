@@ -3,7 +3,8 @@
 //
 // - Usa TRELLO_BOARD_ID se existir; senão cria o board "Gráfica - Pedidos".
 // - Garante as 8 colunas na ordem certa (não duplica as que já existem).
-// - Garante o custom field de texto "lead_id".
+// - Tenta criar o custom field de texto "lead_id" (opcional: o vínculo
+//   card ↔ lead é leads.trello_card_id; o campo só exige o Power-Up oficial).
 // - Imprime as linhas para colar no .env.
 //
 // Uso:  node automacao/scripts/setup-trello.mjs
@@ -106,8 +107,9 @@ if (field) {
     fieldId = created.id;
     console.log(`  custom field criado: ${CUSTOM_FIELD}`);
   } catch (err) {
-    console.error(`\nNão consegui criar o custom field "${CUSTOM_FIELD}": ${err.message}`);
-    console.error('Crie à mão no board (menu ⋯ → Campos personalizados → Texto, nome "lead_id") e rode o script de novo.');
+    // Opcional: o vínculo card ↔ lead usa leads.trello_card_id. O campo só
+    // deixa o lead_id visível no card, se o Power-Up oficial estiver ligado.
+    console.log(`  custom field "${CUSTOM_FIELD}" não criado (opcional): ${err.message.split('→').pop().trim()}`);
   }
 }
 
