@@ -8,7 +8,8 @@ automacao/
 ├── .env.example                    variáveis (copiar para .env, fora do git)
 ├── supabase/migrations/
 │   ├── 0001_schema.sql             tabelas, RLS, templates T0..T5
-│   └── 0002_storage.sql            buckets portfolio (público) e arquivos-clientes (privado)
+│   ├── 0002_storage.sql            buckets portfolio (público) e arquivos-clientes (privado)
+│   └── 0003_grants.sql             permissões da service_role na API
 └── scripts/
     ├── setup-trello.mjs            cria/ajusta board, colunas e custom field lead_id
     └── telegram-chat-id.mjs        descobre o chat id do Telegram
@@ -27,7 +28,9 @@ cp automacao/.env.example automacao/.env
 ### 2. Supabase
 
 1. Criar o projeto no Supabase (região São Paulo, `sa-east-1`).
-2. No **SQL Editor**, rodar `supabase/migrations/0001_schema.sql` e depois `0002_storage.sql`.
+2. No **SQL Editor**, rodar `0001_schema.sql`, `0002_storage.sql` e `0003_grants.sql`, nessa ordem.
+   O aviso "Potential issue detected" é esperado (são só `drop ... if exists`): confirmar em **Run query**.
+   Sem a `0003`, a REST responde `permission denied` mesmo com a chave secret: projetos novos não dão mais grants automáticos.
 3. Em **Project Settings → API**, copiar `URL` e `service_role` para `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY`.
    A chave `anon` fica para a etapa 6a (galeria do site).
 
@@ -64,4 +67,5 @@ A tabela de memória do agente (`n8n_chat_histories`) é criada pelo próprio n�
 - Nova tabela `acoes_trello_processadas` para a deduplicação por `action.id` do W4.
 - `conteudos.aprovado_em` para ordenar a fila de publicação.
 - `check` nos campos de status, para o banco recusar valores fora da lista.
+- `0003_grants.sql`: grants explícitos para a `service_role` (não estava na SPEC; necessário em projetos Supabase novos).
 - Funções `limpar_dedup()` (TTL de 7 dias; chamar por cron no n8n) e `gasto_openai_mes()` (W11).
