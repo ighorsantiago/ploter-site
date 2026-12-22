@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Ploter.com · Teste da etapa 2: os 9 cenários obrigatórios da SPEC (seção 10)
-// + 10: Groq fora do ar (cliente recebe o T0),
+// + 10: Groq fora do ar (cliente recebe o T0) e 11: o dono é avisado de novo,
 // com mensagens simuladas no formato da Evolution. Gasta umas 40 requisições do Groq.
 //
 // Uso:  node automacao/scripts/test-agente.mjs [1 2 ...]   (sem números = todos)
@@ -39,7 +39,7 @@ const trello = (method, p) => http(method, `https://api.trello.com/1${p}${p.incl
 const lead = async (n) => (await rest('GET', `/leads?telefone=eq.${tel(n)}`))[0];
 const respostas = async (l) => (await rest('GET', `/conversas?lead_id=eq.${l.id}&papel=eq.assistant&order=id`)).map((c) => c.conteudo);
 
-async function limpar(ns = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+async function limpar(ns = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
   for (const n of ns) {
     const l = await lead(n);
     if (!l) continue;
@@ -148,6 +148,18 @@ const cenarios = {
     for (let i = 0; i < 30 && !(await respostas((await lead(9)) ?? { id: '00000000-0000-0000-0000-000000000000' })).length; i++) await dormir(2000);
     await dormir(12000); // tempo para uma segunda resposta aparecer, se houvesse
     const n = (await respostas(await lead(9))).length; check(n === 1, `1 resposta só (${n})`);
+  }],
+  11: ['pedido novo e reclamação depois do primeiro aviso', async () => {
+    await falar(11, 'quero 2 banners de 1,00m x 0,80m, me passa o orçamento'); await avisado(11);
+    await falar(11, 'com ilhós, por favor');
+    check(Object.keys((await lead(11)).avisos).length === 0, 'completar o pedido não avisa de novo');
+    await falar(11, 'agora quero também outro pedido: 100 adesivos de 5cm x 5cm');
+    const a = await lead(11);
+    check(!!a.avisos.pedido_novo && /adesivo/i.test(a.pedido_novo), `pedido novo avisa (${a.pedido_novo})`);
+    check(/banner/i.test(a.produto) && a.quantidade === 2, 'pedido original intacto');
+    await falar(11, 'e o meu pedido do mês passado veio errado'); 
+    const b = await lead(11);
+    check(!!b.avisos.reclamacao, `reclamação avisa (${Object.keys(b.avisos)})`);
   }],
   10: ['Groq fora do ar', async () => {
     const [{ valor }] = await rest('GET', '/config?chave=eq.GROQ_LLM_MODEL');

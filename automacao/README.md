@@ -13,7 +13,8 @@ automacao/
 │   ├── 0004_config.sql             tabela config (configuração não secreta)
 │   ├── 0005_w1_receber.sql         função do W1: dedup + filtros + upsert do lead
 │   ├── 0006_agente.sql             memória da conversa, ferramentas do agente, horário e lembretes
-│   └── 0007_interesse_no_banco.sql critério de interesse aplicado no banco
+│   ├── 0007_interesse_no_banco.sql critério de interesse aplicado no banco
+│   └── 0008_avisar_de_novo.sql     novo aviso em reclamação, transferência ou pedido novo
 ├── n8n/workflows/                  workflows versionados (publicados pelo deploy-n8n.mjs)
 │   ├── w10-alertas-erro.json       erro em qualquer workflow → Telegram do admin
 │   ├── w01-recepcao.json           recepção do WhatsApp com o agente
@@ -129,6 +130,7 @@ node automacao/scripts/test-agente.mjs --limpar
 - **O modelo registra, o banco decide.** Nos testes ele conversava bem mas esquecia de chamar `marcar_interessado`. Agora é obrigado a chamar uma ferramenta por mensagem, e `agente_tools` aplica o critério de interesse da SPEC. O aviso de fora do horário também é posto por código.
 - O Groq às vezes recusa a chamada porque o modelo errou o formato (400 `tool_use_failed`). O W11 aproveita o que veio em `failed_generation`.
 - Se o modelo responde só em texto quando era obrigado a usar ferramenta, o W11 registra uma chamada vazia em vez de insistir (insistir repetia o erro e gastava cota).
+- **Aviso ao dono repetido (desvio da SPEC 6.2, decidido em 22/12/2026).** O aviso de interesse é único, mas o dono é avisado de novo quando a conversa é transferida (reclamação, pediu uma pessoa, pagamento...) ou há pedido novo. O mesmo motivo não repete em menos de 2h (`leads.avisos`). O pedido novo fica em `leads.pedido_novo` e na descrição do card, sem alterar o original; se for o caso, o dono cria outro card.
 - Mensagens do Telegram vão em HTML com escape: no Markdown padrão do nó, um `_` solto faz o Telegram recusar o envio.
 - Se o teste for interrompido no meio, rodar `sync-config.mjs`: ele altera horário e modelo na `config` e só restaura no fim.
 - Mensagens seguidas: o W1 espera 6s e só a execução da última mensagem responde, com todas no contexto.

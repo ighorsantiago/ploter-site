@@ -17,6 +17,7 @@ const card = {
     `Tem arte: ${l.tem_arte === null ? '-' : (l.tem_arte ? 'sim' : 'não')}`,
     `Observações: ${v(l.observacoes)}`,
     `Conversa: ${v(l.resumo)}`,
+    ...(l.pedido_novo ? [`Pedido novo: ${l.pedido_novo}`] : []),
     ...(l.transferido_motivo ? [`Transferido: ${l.transferido_motivo}`] : []),
     '',
     `Lead: ${l.id}`,

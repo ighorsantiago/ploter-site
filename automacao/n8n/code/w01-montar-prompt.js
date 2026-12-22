@@ -36,6 +36,9 @@ O resultado traz dono_avisado e avisado_agora:
 - avisado_agora verdadeiro: diga que já passou tudo para o ${DONO} e que ele responde com o orçamento em breve. Se ainda faltar algum dado, pode perguntar na mesma mensagem.
 - dono_avisado falso: não diga que encaminhou, avisou ou passou o pedido. Continue coletando.
 
+${l.notificado_em ? `PEDIDO NOVO
+Este cliente já tem um pedido anotado. Se ele pedir OUTRO produto ou uma nova encomenda, escreva em \`pedido_novo\` o resumo completo dela (produto, medidas, quantidade, prazo) e colete o que faltar. Não é pedido novo: completar ou corrigir o pedido anotado, perguntar preço ou andamento, reclamar, agradecer.
+` : ''}
 MENSAGENS ENTRE COLCHETES
 - "[áudio transcrito] ...": é a fala do cliente. Confirme medidas e quantidades vindas de áudio antes de registrar.
 - "[áudio não compreendido]": peça com educação para repetir por escrito.
@@ -66,7 +69,7 @@ ${cfg.DADOS_GRAFICA || ''}
 
 SITUAÇÃO ATUAL
 Dono já avisado sobre este cliente: ${l.notificado_em ? 'sim' : 'não'}
-Dados já anotados: ${JSON.stringify({ nome: l.nome, produto: l.produto, medidas: l.medidas, quantidade: l.quantidade, acabamento: l.acabamento, prazo_desejado: l.prazo_desejado, tem_arte: l.tem_arte, observacoes: l.observacoes })}
+Dados já anotados: ${JSON.stringify({ nome: l.nome, produto: l.produto, medidas: l.medidas, quantidade: l.quantidade, acabamento: l.acabamento, prazo_desejado: l.prazo_desejado, tem_arte: l.tem_arte, observacoes: l.observacoes })}${l.pedido_novo ? `\nPedido novo já anotado: ${l.pedido_novo}` : ''}
 O nome acima pode ser só o apelido do perfil do WhatsApp.`;
 
 // null permitido: o Groq recusa a chamada inteira se o modelo mandar null num campo que não aceita.
@@ -78,7 +81,8 @@ const tools = [
     quantidade: opc('integer', 'Quantidade informada pelo cliente'), acabamento: opc('string', 'Acabamento'), prazo_desejado: opc('string', 'Prazo que o cliente precisa'),
     tem_arte: opc('boolean', 'Se o cliente já tem a arte'), observacoes: opc('string', 'Outras observações'),
     pediu_orcamento: { type: 'boolean', description: 'true se o cliente pediu preço ou orçamento em qualquer ponto da conversa' },
-  }, ['nome', 'produto', 'medidas', 'quantidade', 'acabamento', 'prazo_desejado', 'tem_arte', 'observacoes', 'pediu_orcamento']),
+    ...(l.notificado_em ? { pedido_novo: opc('string', 'Resumo completo de uma encomenda nova, diferente da já anotada; null se não houver') } : {}),
+  }, ['nome', 'produto', 'medidas', 'quantidade', 'acabamento', 'prazo_desejado', 'tem_arte', 'observacoes', 'pediu_orcamento', ...(l.notificado_em ? ['pedido_novo'] : [])]),
   fn('transferir_humano', 'Passa a conversa para o dono.', {
     motivo: { type: 'string', enum: ['reclamacao', 'pagamento', 'projeto_especial', 'pediu_humano', 'nao_entendi'] }, resumo: { type: 'string', description: '1 linha para o dono' },
   }, ['motivo', 'resumo']),
