@@ -1,0 +1,187 @@
+{
+  "name": "Ploter - W2 Aviso ao dono",
+  "ativar": true,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "__WF_ID:Ploter - W10 Alertas de erro__"
+  },
+  "nodes": [
+    {
+      "id": "w2-1",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "w2-2",
+      "name": "A cada 30 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/30 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "w2-3",
+      "name": "Buscar lembretes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "__SUPABASE_URL__/rest/v1/rpc/w2_lembretes",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {}
+      },
+      "credentials": {
+        "supabaseApi": {
+          "name": "Ploter - Supabase"
+        }
+      },
+      "notes": "Marca e devolve os leads sem resposta do dono (1 lembrete por lead, só no horário)."
+    },
+    {
+      "id": "w2-4",
+      "name": "Ler T1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "__SUPABASE_URL__/rest/v1/templates?chave=eq.T1&select=texto",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {}
+      },
+      "credentials": {
+        "supabaseApi": {
+          "name": "Ploter - Supabase"
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "w2-5",
+      "name": "Montar T1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "@file:code/w02-montar-t1.js"
+      }
+    },
+    {
+      "id": "w2-6",
+      "name": "Enviar ao dono",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__WF_ID:Ploter - Enviar WhatsApp__"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Ler T1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A cada 30 min": {
+      "main": [
+        [
+          {
+            "node": "Buscar lembretes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar lembretes": {
+      "main": [
+        [
+          {
+            "node": "Ler T1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler T1": {
+      "main": [
+        [
+          {
+            "node": "Montar T1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar T1": {
+      "main": [
+        [
+          {
+            "node": "Enviar ao dono",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

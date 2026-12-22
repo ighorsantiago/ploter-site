@@ -1,0 +1,72 @@
+{
+  "name": "Ploter - Manutenção diária",
+  "ativar": true,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "__WF_ID:Ploter - W10 Alertas de erro__"
+  },
+  "nodes": [
+    {
+      "id": "man-1",
+      "name": "Todo dia 04:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 4 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "man-2",
+      "name": "Limpar registros antigos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "__SUPABASE_URL__/rest/v1/rpc/limpar_dedup",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {}
+      },
+      "credentials": {
+        "supabaseApi": {
+          "name": "Ploter - Supabase"
+        }
+      },
+      "notes": "TTL de 7 dias. Também mantém o projeto gratuito do Supabase em uso.",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Todo dia 04:00": {
+      "main": [
+        [
+          {
+            "node": "Limpar registros antigos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

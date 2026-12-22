@@ -6,6 +6,7 @@
 //   Credential que ainda não existe (ex.: Evolution antes do chip) → o nó vai desativado.
 // - Placeholders substituídos a partir do .env:
 //     __SUPABASE_URL__  __WEBHOOK_TOKEN__  __ADMIN_TELEGRAM_CHAT_ID__  __WF_ID:<nome do workflow>__
+// - "@file:code/x.js" num parâmetro é trocado pelo conteúdo de automacao/n8n/code/x.js.
 // - "ativar": true no JSON → workflow fica ativo.
 //
 // Uso:  node automacao/scripts/deploy-n8n.mjs [w01-recepcao ...]   (sem argumentos = todos, na ordem abaixo)
@@ -20,7 +21,7 @@ if (existsSync(envPath)) process.loadEnvFile(envPath);
 const env = (k) => (process.env[k] ?? '').trim();
 
 // Ordem importa: o W10 precisa existir antes de quem o usa como errorWorkflow.
-const ORDEM = ['w10-alertas-erro', 'w01-recepcao'];
+const ORDEM = ['w10-alertas-erro', 'enviar-whatsapp', 'w11-roteador-ia', 'w02-aviso-dono', 'w01-recepcao', 'manutencao'];
 const alvo = process.argv.slice(2).length ? process.argv.slice(2) : ORDEM;
 
 const base = env('N8N_URL').replace(/\/+$/, '');
@@ -64,6 +65,9 @@ for (const nome of alvo) {
   const { ativar, name } = wf; // chaves extras (ativar, _nota) não vão para a API
 
   for (const node of wf.nodes) {
+    for (const [k, v] of Object.entries(node.parameters)) {
+      if (typeof v === 'string' && v.startsWith('@file:')) node.parameters[k] = readFileSync(path.join(root, 'n8n', v.slice(6)), 'utf8');
+    }
     for (const [tipo, ref] of Object.entries(node.credentials ?? {})) {
       const c = creds.get(ref.name);
       if (c) node.credentials[tipo] = { id: c.id, name: c.name };

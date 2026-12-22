@@ -1,14 +1,20 @@
 {
   "name": "Ploter - W1 Recepção WhatsApp",
   "ativar": true,
-  "settings": { "executionOrder": "v1", "errorWorkflow": "__WF_ID:Ploter - W10 Alertas de erro__" },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "__WF_ID:Ploter - W10 Alertas de erro__"
+  },
   "nodes": [
     {
       "id": "w1-webhook",
       "name": "Evolution webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [0, 0],
+      "position": [
+        0,
+        0
+      ],
       "webhookId": "5d1f0d2e-7c1a-4f4e-9a57-3b8e2f1c9a01",
       "notes": "messages.upsert da Evolution API. Responde 200 na hora para a Evolution não reenviar.",
       "parameters": {
@@ -23,9 +29,12 @@
       "name": "Normalizar mensagem",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [220, 0],
+      "position": [
+        220,
+        0
+      ],
       "parameters": {
-        "jsCode": "// Converte o payload da Evolution (messages.upsert) num formato simples.\n// Eventos que não são mensagem (reação, apagar, status) param aqui.\nconst body = $input.first().json.body ?? $input.first().json;\nconst evento = String(body.event ?? '').toLowerCase().replace('_', '.');\nif (evento !== 'messages.upsert') return [];\n\nlet d = body.data;\nif (Array.isArray(d)) d = d[0];\nif (!d?.key?.remoteJid || !d?.key?.id) return [];\n\nconst m = d.message ?? {};\nif (m.reactionMessage || m.protocolMessage || m.senderKeyDistributionMessage && Object.keys(m).length === 1) return [];\n\nlet tipo = 'outro', texto = '', arquivo = null, mime = null;\nconst doc = m.documentMessage ?? m.documentWithCaptionMessage?.message?.documentMessage;\nif (m.conversation) { tipo = 'texto'; texto = m.conversation; }\nelse if (m.extendedTextMessage) { tipo = 'texto'; texto = m.extendedTextMessage.text ?? ''; }\nelse if (m.audioMessage) { tipo = 'audio'; mime = m.audioMessage.mimetype ?? null; }\nelse if (m.imageMessage) { tipo = 'imagem'; texto = m.imageMessage.caption ?? ''; mime = m.imageMessage.mimetype ?? null; }\nelse if (doc) { tipo = 'documento'; arquivo = doc.fileName ?? null; mime = doc.mimetype ?? null; texto = doc.caption ?? ''; }\nelse if (m.videoMessage) { tipo = 'video'; texto = m.videoMessage.caption ?? ''; }\nelse if (m.stickerMessage) { tipo = 'sticker'; }\n\n// Contas com endereçamento @lid trazem o número real em remoteJidAlt/senderPn\nconst jid = d.key.remoteJid;\nconst jidTelefone = jid.endsWith('@s.whatsapp.net') ? jid : (d.key.remoteJidAlt ?? d.key.senderPn ?? jid);\nconst telefone = jidTelefone.split('@')[0].split(':')[0];\n\nreturn [{ json: {\n  message_id: d.key.id,\n  from_me: !!d.key.fromMe,\n  is_group: jid.endsWith('@g.us'),\n  is_broadcast: jid.includes('broadcast') || jid.endsWith('@newsletter'),\n  telefone,\n  push_name: d.pushName ?? null,\n  tipo, texto, arquivo, mime,\n  instancia: body.instance ?? null,\n} }];"
+        "jsCode": "// Converte o payload da Evolution (messages.upsert) num formato simples.\n// Eventos que não são mensagem (reação, apagar, status) param aqui.\nconst body = $input.first().json.body ?? $input.first().json;\nconst evento = String(body.event ?? '').toLowerCase().replace('_', '.');\nif (evento !== 'messages.upsert') return [];\n\nlet d = body.data;\nif (Array.isArray(d)) d = d[0];\nif (!d?.key?.remoteJid || !d?.key?.id) return [];\n\nconst m = d.message ?? {};\nif (m.reactionMessage || m.protocolMessage || m.senderKeyDistributionMessage && Object.keys(m).length === 1) return [];\n\nlet tipo = 'outro', texto = '', arquivo = null, mime = null;\nconst doc = m.documentMessage ?? m.documentWithCaptionMessage?.message?.documentMessage;\nif (m.conversation) { tipo = 'texto'; texto = m.conversation; }\nelse if (m.extendedTextMessage) { tipo = 'texto'; texto = m.extendedTextMessage.text ?? ''; }\nelse if (m.audioMessage) { tipo = 'audio'; mime = m.audioMessage.mimetype ?? null; }\nelse if (m.imageMessage) { tipo = 'imagem'; texto = m.imageMessage.caption ?? ''; mime = m.imageMessage.mimetype ?? null; }\nelse if (doc) { tipo = 'documento'; arquivo = doc.fileName ?? null; mime = doc.mimetype ?? null; texto = doc.caption ?? ''; }\nelse if (m.videoMessage) { tipo = 'video'; texto = m.videoMessage.caption ?? ''; }\nelse if (m.stickerMessage) { tipo = 'sticker'; }\n\n// Contas com endereçamento @lid trazem o número real em remoteJidAlt/senderPn\nconst jid = d.key.remoteJid;\nconst jidTelefone = jid.endsWith('@s.whatsapp.net') ? jid : (d.key.remoteJidAlt ?? d.key.senderPn ?? jid);\nconst telefone = jidTelefone.split('@')[0].split(':')[0];\n\nreturn [{ json: {\n  message_id: d.key.id,\n  from_me: !!d.key.fromMe,\n  is_group: jid.endsWith('@g.us'),\n  is_broadcast: jid.includes('broadcast') || jid.endsWith('@newsletter'),\n  telefone,\n  push_name: d.pushName ?? null,\n  tipo, texto, arquivo, mime,\n  // Evolution com webhookBase64 ligado manda a mídia junto\n  base64: m.base64 ?? d.base64 ?? null,\n  instancia: body.instance ?? null,\n} }];"
       }
     },
     {
@@ -33,17 +42,34 @@
       "name": "Ler config",
       "type": "n8n-nodes-base.supabase",
       "typeVersion": 1,
-      "position": [440, 0],
+      "position": [
+        440,
+        0
+      ],
       "executeOnce": true,
-      "credentials": { "supabaseApi": { "name": "Ploter - Supabase" } },
-      "parameters": { "operation": "getAll", "tableId": "config", "returnAll": true }
+      "credentials": {
+        "supabaseApi": {
+          "name": "Ploter - Supabase"
+        }
+      },
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "config",
+        "returnAll": true
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     },
     {
       "id": "w1-rota",
       "name": "Definir rota",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [660, 0],
+      "position": [
+        660,
+        0
+      ],
       "notes": "Só 'cliente' segue nesta etapa. 'proprio' (fromMe) vira o W3 e 'dono' vira o W5 nas próximas etapas.",
       "parameters": {
         "jsCode": "const cfg = Object.fromEntries($('Ler config').all().map(i => [i.json.chave, i.json.valor]));\nconst msg = $('Normalizar mensagem').first().json;\n\nlet rota = 'cliente';\nif (msg.is_group || msg.is_broadcast) rota = 'ignorar';\nelse if (msg.from_me) rota = 'proprio';          // W3 handoff (etapa 3)\nelse if (msg.telefone === cfg.OWNER_WHATSAPP) rota = 'dono'; // W5 (etapa 4)\n\nif (rota !== 'cliente') return [];\nreturn [{ json: { ...msg, rota, cfg } }];"
@@ -54,9 +80,16 @@
       "name": "Dedup + lead (w1_receber)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [880, 0],
+      "position": [
+        880,
+        0
+      ],
       "notes": "Função no Supabase: deduplica por message_id, checa contatos_ignorados e pausas, faz upsert do lead.",
-      "credentials": { "supabaseApi": { "name": "Ploter - Supabase" } },
+      "credentials": {
+        "supabaseApi": {
+          "name": "Ploter - Supabase"
+        }
+      },
       "parameters": {
         "method": "POST",
         "url": "__SUPABASE_URL__/rest/v1/rpc/w1_receber",
@@ -73,121 +106,1309 @@
       "name": "Seguir?",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1100, 0],
-      "notes": "Para se a mensagem é duplicada, o número é ignorado ou o dono está conversando (pausa).",
+      "position": [
+        1100,
+        0
+      ],
+      "notes": "Para se a mensagem é duplicada ou o número é ignorado.",
       "parameters": {
-        "jsCode": "const r = $input.first().json;\nif (r.duplicada || r.ignorado || r.pausado) return [];\nreturn [{ json: { ...$('Definir rota').first().json, lead: r.lead, novo: r.novo } }];"
+        "jsCode": "const r = $input.first().json;\nif (r.duplicada || r.ignorado) return [];\nreturn [{ json: { ...$('Normalizar mensagem').first().json, lead: r.lead, pausado: r.pausado } }];"
       }
     },
     {
-      "id": "w1-se-novo",
-      "name": "Lead novo?",
+      "id": "w1b-1",
+      "name": "Tipo de mídia",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ !$json.base64 ? 2 : $json.tipo === 'audio' ? 0 : ['imagem','documento'].includes($json.tipo) ? 1 : 2 }}"
+      }
+    },
+    {
+      "id": "w1b-2",
+      "name": "Pedir transcrição",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1320, -120],
+      "position": [
+        1540,
+        -180
+      ],
       "parameters": {
-        "jsCode": "const x = $input.first().json;\nif (!x.novo || x.lead.trello_card_id) return [];\nconst l = x.lead;\nconst listas = JSON.parse(x.cfg.TRELLO_LIST_IDS_JSON);\nconst v = (s) => (s === null || s === undefined || s === '') ? '-' : s;\nconst descricao = [\n  `Telefone: +${l.telefone}`,\n  `Produto: ${v(l.produto)}`,\n  `Medidas: ${v(l.medidas)}`,\n  `Quantidade: ${v(l.quantidade)}`,\n  `Acabamento: ${v(l.acabamento)}`,\n  `Prazo desejado: ${v(l.prazo_desejado)}`,\n  `Tem arte: ${l.tem_arte === null ? '-' : (l.tem_arte ? 'sim' : 'não')}`,\n  `Observações: ${v(l.observacoes)}`,\n  `Conversa: ${v(l.resumo)}`,\n  '',\n  `Lead: ${l.id}`,\n].join('\\n');\nreturn [{ json: { ...x, card: { listId: listas.novo, name: `${l.nome || '+' + l.telefone} | a definir`, desc: descricao } } }];"
+        "jsCode": "const m = $input.first().json;\nreturn [{ json: { operacao: 'transcricao', workflow: 'W1', audio_base64: m.base64, mime: m.mime } }];"
       }
     },
     {
-      "id": "w1-card",
+      "id": "w1b-3",
+      "name": "Transcrever (W11)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1760,
+        -180
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__WF_ID:Ploter - W11 Roteador de IA__"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "w1b-4",
+      "name": "Preparar arquivo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "jsCode": "@file:code/w01-preparar-arquivo.js"
+      }
+    },
+    {
+      "id": "w1b-5",
+      "name": "Salvar no Storage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=__SUPABASE_URL__/storage/v1/object/arquivos-clientes/{{ $json.caminho }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-upsert",
+              "value": "true"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data"
+      },
+      "credentials": {
+        "supabaseApi": {
+          "name": "Ploter - Supabase"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "w1b-6",
+      "name": "Registrar arquivo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        -60
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "__SUPABASE_URL__/rest/v1/arquivos",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ lead_id: $('Seguir?').first().json.lead.id, storage_path: $('Preparar arquivo').first().json.caminho, mime: $('Preparar arquivo').first().json.mime, nome_original: $('Preparar arquivo').first().json.nome }) }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "name": "Ploter - Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "w1b-7",
+      "name": "Montar texto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "jsCode": "@file:code/w01-montar-texto.js"
+      }
+    },
+    {
+      "id": "w1b-8",
+      "name": "Salvar mensagem",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "__SUPABASE_URL__/rest/v1/conversas",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "name": "Ploter - Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "w1b-9",
+      "name": "Dono na conversa?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $('Seguir?').first().json.pausado ? 1 : 0 }}"
+      }
+    },
+    {
+      "id": "w1b-10",
+      "name": "Juntar mensagens seguidas",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2860,
+        0
+      ],
+      "parameters": {
+        "amount": 6,
+        "unit": "seconds"
+      },
+      "notes": "Cliente costuma mandar várias mensagens curtas. Só a execução da última responde."
+    },
+    {
+      "id": "w1b-11",
+      "name": "Contexto",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3080,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "__SUPABASE_URL__/rest/v1/rpc/w1_contexto",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_lead_id: $('Seguir?').first().json.lead.id, p_msg_id: $('Salvar mensagem').first().json.id }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "supabaseApi": {
+          "name": "Ploter - Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "w1b-12",
+      "name": "É a última mensagem?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const c = $input.first().json;\nreturn c.superada || c.pausado ? [] : [{ json: { ...c, saida: c.lead.trello_card_id ? 1 : 0 } }];"
+      }
+    },
+    {
+      "id": "w1b-13",
+      "name": "Tem card?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        3520,
+        0
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.saida }}"
+      }
+    },
+    {
+      "id": "w1b-14",
+      "name": "Dados do card novo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3740,
+        -160
+      ],
+      "parameters": {
+        "jsCode": "@file:code/w01-dados-card.js"
+      }
+    },
+    {
+      "id": "w1b-15",
       "name": "Criar card (Novo contato)",
-      "type": "n8n-nodes-base.trello",
-      "typeVersion": 1,
-      "position": [1540, -120],
-      "credentials": { "trelloApi": { "name": "Ploter - Trello" } },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3960,
+        -160
+      ],
       "parameters": {
-        "operation": "create",
-        "listId": "={{ $json.card.listId }}",
-        "name": "={{ $json.card.name }}",
-        "description": "={{ $json.card.desc }}",
-        "additionalFields": { "urlSource": "={{ 'https://wa.me/' + $json.lead.telefone }}" }
+        "method": "POST",
+        "url": "https://api.trello.com/1/cards",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "trelloApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ...$json.card, pos: 'top' }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "trelloApi": {
+          "name": "Ploter - Trello"
+        }
       }
     },
     {
-      "id": "w1-card-lead",
+      "id": "w1b-16",
       "name": "Gravar card no lead",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1760, -120],
-      "credentials": { "supabaseApi": { "name": "Ploter - Supabase" } },
+      "position": [
+        4180,
+        -160
+      ],
       "parameters": {
         "method": "PATCH",
-        "url": "=__SUPABASE_URL__/rest/v1/leads?id=eq.{{ $('Lead novo?').first().json.lead.id }}",
+        "url": "=__SUPABASE_URL__/rest/v1/leads?id=eq.{{ $('Seguir?').first().json.lead.id }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "supabaseApi",
-        "sendHeaders": true,
-        "headerParameters": { "parameters": [{ "name": "Prefer", "value": "return=representation" }] },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ trello_card_id: $json.id }) }}",
-        "options": {}
-      }
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "name": "Ploter - Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     },
     {
-      "id": "w1-eco",
-      "name": "Montar resposta (eco)",
+      "id": "w1b-17",
+      "name": "Montar prompt",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1320, 120],
-      "notes": "Etapa 1: eco. Na etapa 2 este ponto vira o AI Agent. Sem EVOLUTION_API_URL na config (antes do chip), não envia nada.",
+      "position": [
+        4400,
+        0
+      ],
       "parameters": {
-        "jsCode": "const x = $input.first().json;\nif (!x.cfg.EVOLUTION_API_URL || !x.cfg.EVOLUTION_INSTANCE) return [];\nconst conteudo = x.tipo === 'texto' ? `\"${x.texto}\"` : `[${x.tipo}${x.arquivo ? ': ' + x.arquivo : ''}]`;\nreturn [{ json: {\n  url: `${x.cfg.EVOLUTION_API_URL.replace(/\\/+$/, '')}/message/sendText/${encodeURIComponent(x.cfg.EVOLUTION_INSTANCE)}`,\n  number: x.telefone,\n  text: `Recebi: ${conteudo} (teste do bot)`,\n} }];"
+        "jsCode": "@file:code/w01-montar-prompt.js"
       }
     },
     {
-      "id": "w1-enviar",
-      "name": "Enviar WhatsApp",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [1540, 120],
-      "credentials": { "httpHeaderAuth": { "name": "Ploter - Evolution" } },
+      "id": "w1b-18",
+      "name": "IA (W11)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        4620,
+        0
+      ],
       "parameters": {
-        "method": "POST",
-        "url": "={{ $json.url }}",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ number: $json.number, text: $json.text }) }}",
-        "options": {}
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__WF_ID:Ploter - W11 Roteador de IA__"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
       }
     },
     {
-      "id": "w1-msg-bot",
-      "name": "Registrar mensagem do bot",
+      "id": "w1b-19",
+      "name": "Interpretar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4840,
+        0
+      ],
+      "parameters": {
+        "jsCode": "@file:code/w01-interpretar.js"
+      }
+    },
+    {
+      "id": "w1b-20",
+      "name": "Ferramenta ou resposta?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        5060,
+        0
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.saida }}"
+      }
+    },
+    {
+      "id": "w1b-21",
+      "name": "Executar ferramentas",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1760, 120],
-      "notes": "W3 usa mensagens_bot para saber que um fromMe foi do bot e não do dono.",
-      "credentials": { "supabaseApi": { "name": "Ploter - Supabase" } },
+      "position": [
+        5060,
+        -220
+      ],
       "parameters": {
         "method": "POST",
-        "url": "__SUPABASE_URL__/rest/v1/mensagens_bot",
+        "url": "__SUPABASE_URL__/rest/v1/rpc/agente_tools",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "supabaseApi",
-        "sendHeaders": true,
-        "headerParameters": { "parameters": [{ "name": "Prefer", "value": "return=representation,resolution=ignore-duplicates" }] },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ message_id: $json.key.id, telefone: $('Montar resposta (eco)').first().json.number }) }}",
+        "jsonBody": "={{ JSON.stringify({ p_lead_id: $('Seguir?').first().json.lead.id, p_calls: $json.calls }) }}",
         "options": {}
+      },
+      "credentials": {
+        "supabaseApi": {
+          "name": "Ploter - Supabase"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "w1b-22",
+      "name": "Anexar resultados",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4840,
+        -220
+      ],
+      "parameters": {
+        "jsCode": "@file:code/w01-anexar-resultados.js"
       }
+    },
+    {
+      "id": "w1b-23",
+      "name": "Continuar laço?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        4620,
+        -220
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.saida }}"
+      }
+    },
+    {
+      "id": "w1b-24",
+      "name": "Finalizar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5280,
+        0
+      ],
+      "parameters": {
+        "jsCode": "@file:code/w01-finalizar.js"
+      }
+    },
+    {
+      "id": "w1b-25",
+      "name": "Salvar resposta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5500,
+        -300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "__SUPABASE_URL__/rest/v1/conversas",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ lead_id: $json.lead.id, papel: 'assistant', conteudo: $json.texto }) }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "name": "Ploter - Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "w1b-26",
+      "name": "Pedir envio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5720,
+        -300
+      ],
+      "parameters": {
+        "jsCode": "const f = $('Finalizar').first().json;\nreturn [{ json: { para: 'cliente', telefone: f.lead.telefone, texto: f.texto } }];"
+      }
+    },
+    {
+      "id": "w1b-27",
+      "name": "Enviar resposta",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        5940,
+        -300
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__WF_ID:Ploter - Enviar WhatsApp__"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "w1b-28",
+      "name": "Avisar dono?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5500,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "const f = $input.first().json;\nreturn f.avisar ? [{ json: { lead: f.lead } }] : [];"
+      }
+    },
+    {
+      "id": "w1b-29",
+      "name": "Aviso ao dono (W2)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        5720,
+        -100
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__WF_ID:Ploter - W2 Aviso ao dono__"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "w1b-30",
+      "name": "Mudou o card?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5500,
+        100
+      ],
+      "parameters": {
+        "jsCode": "@file:code/w01-dados-card.js"
+      }
+    },
+    {
+      "id": "w1b-31",
+      "name": "Atualizar card",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5720,
+        100
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.trello.com/1/cards/{{ $json.card_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "trelloApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.card) }}",
+        "options": {}
+      },
+      "credentials": {
+        "trelloApi": {
+          "name": "Ploter - Trello"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "w1b-32",
+      "name": "Arquivos sem anexo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5500,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=__SUPABASE_URL__/rest/v1/arquivos?lead_id=eq.{{ $('Seguir?').first().json.lead.id }}&anexado_em=is.null&select=id,storage_path,nome_original,leads!inner(trello_card_id)&leads.trello_card_id=not.is.null",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {}
+      },
+      "credentials": {
+        "supabaseApi": {
+          "name": "Ploter - Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "w1b-33",
+      "name": "Tem arquivo?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5720,
+        300
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter((i) => i.json.id);"
+      }
+    },
+    {
+      "id": "w1b-34",
+      "name": "Assinar URL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5940,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=__SUPABASE_URL__/storage/v1/object/sign/arquivos-clientes/{{ $json.storage_path }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"expiresIn\": 31536000}",
+        "options": {}
+      },
+      "credentials": {
+        "supabaseApi": {
+          "name": "Ploter - Supabase"
+        }
+      },
+      "notes": "O bucket é privado: o card recebe um link assinado, válido por 1 ano.",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "w1b-35",
+      "name": "Anexar no Trello",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6160,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.trello.com/1/cards/{{ $('Tem arquivo?').item.json.leads.trello_card_id }}/attachments",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "trelloApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: $('Tem arquivo?').item.json.nome_original, url: '__SUPABASE_URL__/storage/v1' + $json.signedURL }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "trelloApi": {
+          "name": "Ploter - Trello"
+        }
+      }
+    },
+    {
+      "id": "w1b-36",
+      "name": "Marcar anexado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6380,
+        300
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=__SUPABASE_URL__/rest/v1/arquivos?id=eq.{{ $('Tem arquivo?').item.json.id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ anexado_em: $now.toISO() }) }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "name": "Ploter - Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "w1b-37",
+      "name": "IA falhou?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5500,
+        500
+      ],
+      "parameters": {
+        "jsCode": "const f = $input.first().json;\nreturn f.falha ? [{ json: f }] : [];"
+      }
+    },
+    {
+      "id": "w1b-38",
+      "name": "Avisar admin",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        5720,
+        500
+      ],
+      "parameters": {
+        "chatId": "__ADMIN_TELEGRAM_CHAT_ID__",
+        "text": "=🔴 A IA falhou e o cliente recebeu a mensagem padrão\nCliente: +{{ $json.lead.telefone }}\nMotivo: {{ $json.falha.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "name": "Ploter - Telegram"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     }
   ],
   "connections": {
-    "Evolution webhook": { "main": [[{ "node": "Normalizar mensagem", "type": "main", "index": 0 }]] },
-    "Normalizar mensagem": { "main": [[{ "node": "Ler config", "type": "main", "index": 0 }]] },
-    "Ler config": { "main": [[{ "node": "Definir rota", "type": "main", "index": 0 }]] },
-    "Definir rota": { "main": [[{ "node": "Dedup + lead (w1_receber)", "type": "main", "index": 0 }]] },
-    "Dedup + lead (w1_receber)": { "main": [[{ "node": "Seguir?", "type": "main", "index": 0 }]] },
-    "Seguir?": { "main": [[
-      { "node": "Lead novo?", "type": "main", "index": 0 },
-      { "node": "Montar resposta (eco)", "type": "main", "index": 0 }
-    ]] },
-    "Lead novo?": { "main": [[{ "node": "Criar card (Novo contato)", "type": "main", "index": 0 }]] },
-    "Criar card (Novo contato)": { "main": [[{ "node": "Gravar card no lead", "type": "main", "index": 0 }]] },
-    "Montar resposta (eco)": { "main": [[{ "node": "Enviar WhatsApp", "type": "main", "index": 0 }]] },
-    "Enviar WhatsApp": { "main": [[{ "node": "Registrar mensagem do bot", "type": "main", "index": 0 }]] }
+    "Evolution webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalizar mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar mensagem": {
+      "main": [
+        [
+          {
+            "node": "Ler config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler config": {
+      "main": [
+        [
+          {
+            "node": "Definir rota",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Definir rota": {
+      "main": [
+        [
+          {
+            "node": "Dedup + lead (w1_receber)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dedup + lead (w1_receber)": {
+      "main": [
+        [
+          {
+            "node": "Seguir?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Seguir?": {
+      "main": [
+        [
+          {
+            "node": "Tipo de mídia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tipo de mídia": {
+      "main": [
+        [
+          {
+            "node": "Pedir transcrição",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar arquivo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Montar texto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedir transcrição": {
+      "main": [
+        [
+          {
+            "node": "Transcrever (W11)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcrever (W11)": {
+      "main": [
+        [
+          {
+            "node": "Montar texto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar arquivo": {
+      "main": [
+        [
+          {
+            "node": "Salvar no Storage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salvar no Storage": {
+      "main": [
+        [
+          {
+            "node": "Registrar arquivo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Montar texto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar arquivo": {
+      "main": [
+        [
+          {
+            "node": "Montar texto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar texto": {
+      "main": [
+        [
+          {
+            "node": "Salvar mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salvar mensagem": {
+      "main": [
+        [
+          {
+            "node": "Dono na conversa?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dono na conversa?": {
+      "main": [
+        [
+          {
+            "node": "Juntar mensagens seguidas",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Arquivos sem anexo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Juntar mensagens seguidas": {
+      "main": [
+        [
+          {
+            "node": "Contexto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contexto": {
+      "main": [
+        [
+          {
+            "node": "É a última mensagem?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "É a última mensagem?": {
+      "main": [
+        [
+          {
+            "node": "Tem card?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tem card?": {
+      "main": [
+        [
+          {
+            "node": "Dados do card novo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Montar prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dados do card novo": {
+      "main": [
+        [
+          {
+            "node": "Criar card (Novo contato)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criar card (Novo contato)": {
+      "main": [
+        [
+          {
+            "node": "Gravar card no lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar card no lead": {
+      "main": [
+        [
+          {
+            "node": "Montar prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar prompt": {
+      "main": [
+        [
+          {
+            "node": "IA (W11)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IA (W11)": {
+      "main": [
+        [
+          {
+            "node": "Interpretar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpretar": {
+      "main": [
+        [
+          {
+            "node": "Ferramenta ou resposta?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ferramenta ou resposta?": {
+      "main": [
+        [
+          {
+            "node": "Executar ferramentas",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finalizar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Executar ferramentas": {
+      "main": [
+        [
+          {
+            "node": "Anexar resultados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anexar resultados": {
+      "main": [
+        [
+          {
+            "node": "Continuar laço?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Continuar laço?": {
+      "main": [
+        [
+          {
+            "node": "IA (W11)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finalizar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finalizar": {
+      "main": [
+        [
+          {
+            "node": "Salvar resposta",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Avisar dono?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Mudou o card?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Arquivos sem anexo",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IA falhou?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salvar resposta": {
+      "main": [
+        [
+          {
+            "node": "Pedir envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedir envio": {
+      "main": [
+        [
+          {
+            "node": "Enviar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar dono?": {
+      "main": [
+        [
+          {
+            "node": "Aviso ao dono (W2)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mudou o card?": {
+      "main": [
+        [
+          {
+            "node": "Atualizar card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Arquivos sem anexo": {
+      "main": [
+        [
+          {
+            "node": "Tem arquivo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tem arquivo?": {
+      "main": [
+        [
+          {
+            "node": "Assinar URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assinar URL": {
+      "main": [
+        [
+          {
+            "node": "Anexar no Trello",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anexar no Trello": {
+      "main": [
+        [
+          {
+            "node": "Marcar anexado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IA falhou?": {
+      "main": [
+        [
+          {
+            "node": "Avisar admin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
   }
 }

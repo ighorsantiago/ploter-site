@@ -11,16 +11,24 @@ automacao/
 │   ├── 0002_storage.sql            buckets portfolio (público) e arquivos-clientes (privado)
 │   ├── 0003_grants.sql             permissões da service_role na API
 │   ├── 0004_config.sql             tabela config (configuração não secreta)
-│   └── 0005_w1_receber.sql         função do W1: dedup + filtros + upsert do lead
+│   ├── 0005_w1_receber.sql         função do W1: dedup + filtros + upsert do lead
+│   ├── 0006_agente.sql             memória da conversa, ferramentas do agente, horário e lembretes
+│   └── 0007_interesse_no_banco.sql critério de interesse aplicado no banco
 ├── n8n/workflows/                  workflows versionados (publicados pelo deploy-n8n.mjs)
 │   ├── w10-alertas-erro.json       erro em qualquer workflow → Telegram do admin
-│   └── w01-recepcao.json           recepção do WhatsApp (etapa 1: sem agente)
+│   ├── w01-recepcao.json           recepção do WhatsApp com o agente
+│   ├── w02-aviso-dono.json         T1 ao dono + lembrete (cron de 30 min)
+│   ├── w11-roteador-ia.json        todas as chamadas de IA (texto e transcrição)
+│   ├── enviar-whatsapp.json        único ponto de envio (Evolution ou simulado)
+│   └── manutencao.json             limpeza diária
+├── n8n/code/                       código dos nós Code e o prompt (w01-montar-prompt.js)
 └── scripts/
     ├── setup-trello.mjs            cria/ajusta board, colunas e custom field lead_id
     ├── telegram-chat-id.mjs        descobre o chat id do Telegram
     ├── sync-config.mjs             .env → tabela config (só chaves não secretas)
     ├── setup-n8n-credentials.mjs   .env → Credentials "Ploter - *" no n8n
     ├── deploy-n8n.mjs              publica/atualiza os workflows no n8n
+    ├── test-agente.mjs             os 9 cenários da SPEC + Groq fora do ar
     └── test-w1.mjs                 mensagens simuladas da Evolution → confere banco, Trello e execuções
 ```
 
@@ -43,7 +51,9 @@ cp automacao/.env.example automacao/.env
 3. Em **Project Settings → API**, copiar `URL` e `service_role` para `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY`.
    A chave `anon` fica para a etapa 6a (galeria do site).
 
-A tabela de memória do agente (`n8n_chat_histories`) é criada pelo próprio nó Postgres Chat Memory do n8n na etapa 2.
+A memória do agente fica na tabela `conversas` (`0006_agente.sql`).
+
+O plano gratuito pausa o projeto após cerca de 1 semana sem uso (o endereço some do DNS). Os crons do n8n mantêm o banco em uso; se pausar mesmo assim, reativar no painel.
 
 ### 3. Trello
 
@@ -104,11 +114,34 @@ node automacao/scripts/test-w1.mjs --limpar
 - O W1 responde 200 na hora (a Evolution não reenvia) e segue processando.
 - Dedup, `contatos_ignorados`, `pausas` e upsert do lead acontecem numa única chamada atômica (`w1_receber`), então webhook duplicado nunca cria dois leads/cards.
 - Grupos, `fromMe` e mensagens do `OWNER_WHATSAPP` param no nó "Definir rota"; viram W3 e W5 nas etapas 3 e 4.
-- Sem a credential `Ploter - Evolution`, o nó "Enviar WhatsApp" é publicado desativado (o eco só sai depois do chip).
 - O W10 precisa ficar **ativo**: nesta versão do n8n, um errorWorkflow inativo não dispara.
 - Falta do W10 para depois do chip: checar a cada 10 min o status da instância na Evolution.
 
+## Etapa 2: agente + W2 + W11
+
+```bash
+node automacao/scripts/deploy-n8n.mjs
+node automacao/scripts/test-agente.mjs        # todos os cenários (ou: test-agente.mjs 2 5)
+node automacao/scripts/test-agente.mjs --limpar
+```
+
+- O laço do agente (IA → ferramentas → IA) é montado com nós comuns, porque o nó AI Agent não permite trocar de provedor no meio nem registrar `uso_ia` por chamada. As ferramentas rodam no banco (`agente_tools`).
+- **O modelo registra, o banco decide.** Nos testes ele conversava bem mas esquecia de chamar `marcar_interessado`. Agora é obrigado a chamar uma ferramenta por mensagem, e `agente_tools` aplica o critério de interesse da SPEC. O aviso de fora do horário também é posto por código.
+- O Groq às vezes recusa a chamada porque o modelo errou o formato (400 `tool_use_failed`). O W11 aproveita o que veio em `failed_generation`.
+- Se o modelo responde só em texto quando era obrigado a usar ferramenta, o W11 registra uma chamada vazia em vez de insistir (insistir repetia o erro e gastava cota).
+- Mensagens do Telegram vão em HTML com escape: no Markdown padrão do nó, um `_` solto faz o Telegram recusar o envio.
+- Se o teste for interrompido no meio, rodar `sync-config.mjs`: ele altera horário e modelo na `config` e só restaura no fim.
+- Mensagens seguidas: o W1 espera 6s e só a execução da última mensagem responde, com todas no contexto.
+- **Antes do chip** nada sai pelo WhatsApp: a resposta ao cliente fica em `conversas` e o aviso ao dono vai para o Telegram do admin marcado `[simulado]`. Ao preencher `EVOLUTION_*` e rodar `sync-config`, `setup-n8n-credentials` e `deploy-n8n`, o envio real liga sozinho.
+- Na Evolution, ligar **webhookBase64**: áudio e arquivos são lidos do próprio webhook.
+- Groq gratuito: 100 requisições/dia e 8.000 tokens/min por modelo nesta conta (medido em 22/12/2026). Cada mensagem de cliente usa de 1 a 3. Em 429 por minuto o W11 espera e tenta de novo (até 2 vezes).
+- **Pendente: reserva da OpenAI**, alertas 🟡🟢🟠🔴, disjuntor e resumo mensal. Entram no W11 (`w11-avaliar.js`) quando a `OPENAI_API_KEY` existir. Até lá, se o Groq falhar o cliente recebe o T0 e o admin é avisado.
+
 ## Desvios em relação à SPEC
+
+- `marcar_interessado` deixou de ser ferramenta do modelo; virou regra no banco, a partir de `pediu_orcamento` e dos dados gravados.
+- Memória em `conversas` em vez do Postgres Chat Memory, que exigiria a senha do banco no servidor.
+- Arquivo do cliente vai para o card como link assinado válido por 1 ano (o bucket é privado).
 
 - `leads` ganhou `interessado_em`, `orcamento_em`, `aguardando_em`, `em_producao_em` e `perdido_em` (o W4 grava o timestamp de cada coluna; a SPEC só listava `pronto_em` e `entregue_em`).
 - Nova tabela `acoes_trello_processadas` para a deduplicação por `action.id` do W4.

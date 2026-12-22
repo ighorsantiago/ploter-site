@@ -1,0 +1,441 @@
+{
+  "name": "Ploter - W11 Roteador de IA",
+  "ativar": true,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "__WF_ID:Ploter - W10 Alertas de erro__"
+  },
+  "nodes": [
+    {
+      "id": "w11-1",
+      "name": "Entrada",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "w11-2",
+      "name": "Ler config",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "config",
+        "returnAll": true
+      },
+      "executeOnce": true,
+      "credentials": {
+        "supabaseApi": {
+          "name": "Ploter - Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "w11-3",
+      "name": "Operação",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $('Entrada').first().json.operacao === 'transcricao' ? 1 : 0 }}"
+      }
+    },
+    {
+      "id": "w11-4",
+      "name": "Preparar LLM",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -120
+      ],
+      "parameters": {
+        "jsCode": "@file:code/w11-preparar-llm.js"
+      }
+    },
+    {
+      "id": "w11-5",
+      "name": "Groq chat",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        -120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "groqApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Preparar LLM').first().json.body) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": "={{ $('Preparar LLM').first().json.timeout }}"
+        }
+      },
+      "credentials": {
+        "groqApi": {
+          "name": "Ploter - Groq"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "w11-6",
+      "name": "Preparar áudio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        120
+      ],
+      "parameters": {
+        "jsCode": "const e = $('Entrada').first().json;\nconst cfg = Object.fromEntries($('Ler config').all().map((i) => [i.json.chave, i.json.valor]));\nconst mime = (e.mime ?? 'audio/ogg').split(';')[0];\nconst ext = { 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'audio/wav': 'wav' }[mime] ?? 'ogg';\nreturn [{ json: { modelo: cfg.GROQ_STT_MODEL }, binary: { data: { data: e.audio_base64, mimeType: mime, fileName: `audio.${ext}` } } }];"
+      }
+    },
+    {
+      "id": "w11-7",
+      "name": "Groq whisper",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/audio/transcriptions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "groqApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 20000
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            },
+            {
+              "name": "model",
+              "value": "={{ $('Preparar áudio').first().json.modelo }}"
+            },
+            {
+              "name": "language",
+              "value": "pt"
+            },
+            {
+              "name": "response_format",
+              "value": "verbose_json"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "groqApi": {
+          "name": "Ploter - Groq"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "w11-8",
+      "name": "Avaliar resposta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "jsCode": "@file:code/w11-avaliar.js"
+      }
+    },
+    {
+      "id": "w11-9",
+      "name": "Terminou?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.saida }}"
+      }
+    },
+    {
+      "id": "w11-10",
+      "name": "Esperar limite",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        240
+      ],
+      "parameters": {
+        "amount": "={{ $json.espera }}",
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "w11-11",
+      "name": "Registrar uso",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        -60
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "__SUPABASE_URL__/rest/v1/uso_ia",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.uso) }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "name": "Ploter - Supabase"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "w11-12",
+      "name": "Devolver",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        -60
+      ],
+      "parameters": {
+        "jsCode": "// Devolve a entrada (estado de quem chamou) + o resultado da IA.\nconst { audio_base64, ...entrada } = $('Entrada').first().json;\nreturn [{ json: { ...entrada, ia: $('Avaliar resposta').first().json.ia } }];"
+      }
+    },
+    {
+      "id": "w11-13",
+      "name": "Qual repetir",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1100,
+        240
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $('Entrada').first().json.operacao === 'transcricao' ? 1 : 0 }}"
+      }
+    }
+  ],
+  "connections": {
+    "Entrada": {
+      "main": [
+        [
+          {
+            "node": "Ler config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler config": {
+      "main": [
+        [
+          {
+            "node": "Operação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Operação": {
+      "main": [
+        [
+          {
+            "node": "Preparar LLM",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar áudio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar LLM": {
+      "main": [
+        [
+          {
+            "node": "Groq chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar áudio": {
+      "main": [
+        [
+          {
+            "node": "Groq whisper",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq chat": {
+      "main": [
+        [
+          {
+            "node": "Avaliar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq whisper": {
+      "main": [
+        [
+          {
+            "node": "Avaliar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avaliar resposta": {
+      "main": [
+        [
+          {
+            "node": "Terminou?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Terminou?": {
+      "main": [
+        [
+          {
+            "node": "Registrar uso",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Esperar limite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Esperar limite": {
+      "main": [
+        [
+          {
+            "node": "Qual repetir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar uso": {
+      "main": [
+        [
+          {
+            "node": "Devolver",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qual repetir": {
+      "main": [
+        [
+          {
+            "node": "Groq chat",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Groq whisper",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
